@@ -1,0 +1,121 @@
+/* Public landing only. Remap tokens while `.home-landing` is mounted so the
+   signed-in app, auth screens, and settings keep their own surfaces. */
+html:has(.home-landing),
+html.dark:has(.home-landing) {
+	color-scheme: dark;
+	--background: #0b291e;
+	--foreground: #f4efe4;
+	--card: #12382a;
+	--muted: #12382a;
+	--border: rgb(255 255 255 / 0.12);
+	--primary: #f4efe4;
+	--primary-foreground: #0b291e;
+	--ds-canvas-hover: #12382a;
+	--ds-accent-surface: #12382a;
+	--ds-primary: #f4efe4;
+	--ds-primary-hover: #e7e0d2;
+	--color-white: #12382a;
+	--color-black: #000;
+	--color-neutral-50: #0e3224;
+	--color-neutral-100: #12382a;
+	--color-neutral-200: rgb(255 255 255 / 0.12);
+	--color-neutral-300: rgb(255 255 255 / 0.2);
+	--color-neutral-400: #b7c4bb;
+	--color-neutral-500: #c9d2cb;
+	--color-neutral-600: #d9e0da;
+	--color-neutral-700: #e6ebe6;
+	--color-neutral-800: #f0ebe1;
+	--color-neutral-900: #f4efe4;
+	--color-neutral-950: #faf7f1;
+	--color-gray-50: #0e3224;
+	--color-gray-100: #12382a;
+	--color-gray-200: rgb(255 255 255 / 0.12);
+	--color-gray-300: rgb(255 255 255 / 0.2);
+	--color-gray-400: #b7c4bb;
+	--color-gray-500: #c9d2cb;
+	--color-gray-600: #d9e0da;
+	--color-gray-700: #e6ebe6;
+	--color-gray-800: #f0ebe1;
+	--color-gray-900: #f4efe4;
+	--color-gray-950: #faf7f1;
+	--color-blue-50: #12382a;
+	--color-blue-100: #164232;
+	--color-blue-200: rgb(255 255 255 / 0.12);
+	--color-blue-600: #f4efe4;
+	--color-blue-700: #e7e0d2;
+	--color-blue-800: #e6ebe6;
+	--color-blue-950: #0b291e;
+}
+
+html:has(.home-landing) body,
+html.dark:has(.home-landing) body {
+	background: #0b291e;
+	color: #f4efe4;
+}
+
+.home-landing {
+	background: #0b291e;
+	color: #f4efe4;
+}
+
+.home-preview {
+	background: #12382a;
+	border: 1px solid rgb(255 255 255 / 0.12);
+}
+
+.home-preview-rule {
+	border-color: rgb(255 255 255 / 0.12);
+}
+
+.home-btn-primary {
+	background: #f4efe4 !important;
+	color: #0b291e !important;
+	border-color: transparent !important;
+}
+
+.home-btn-primary:hover {
+	background: #e7e0d2 !important;
+	color: #0b291e !important;
+}
+
+.home-btn-secondary {
+	background: transparent !important;
+	color: #f4efe4 !important;
+	border-color: rgb(255 255 255 / 0.12) !important;
+}
+
+.home-btn-secondary:hover {
+	background: #12382a !important;
+	color: #faf7f1 !important;
+}
+
+.home-landing .home-language,
+.home-landing .home-language button {
+	color: #d9e0da;
+}
+
+.home-landing .home-language:hover,
+.home-landing .home-language button:hover {
+	color: #f4efe4;
+}
+
+html:has(.home-landing) [data-radix-select-content],
+html.dark:has(.home-landing) [data-radix-select-content] {
+	background: #12382a;
+	color: #f4efe4;
+	border-color: rgb(255 255 255 / 0.12);
+}
+
+html.dark:has(.home-landing) .text-white,
+html.dark:has(.home-landing) .hover\:text-white:hover {
+	color: #0b291e;
+}
+
+html.dark:has(.home-landing) .bg-blue-600 {
+	background-color: #f4efe4;
+}
+
+html.dark:has(.home-landing) .bg-blue-700,
+html.dark:has(.home-landing) .hover\:bg-blue-700:hover {
+	background-color: #e7e0d2;
+}
