@@ -1,6 +1,8 @@
 export type SetupStatus = {
 	hasAdminAccount: boolean;
 	hasPrimaryDomain: boolean;
+	managesDns?: boolean;
+	platform?: import("@/lib/domains/platform-types").DomainPlatform;
 	primaryDomain?: { hostname: string; sendingRequested: boolean } | null;
 	error?: string;
 };
@@ -27,8 +29,13 @@ export type DomainSetupResult = {
 	error?: string;
 };
 
+export type MxCheckResult = {
+	hasExistingMx?: boolean;
+	error?: string;
+};
+
 export type RegisterResult = {
-	token?: string;
 	redirect?: string;
 	error?: string;
+	code?: "MX_RECORDS_CONFLICT" | "passkey_unavailable";
 };

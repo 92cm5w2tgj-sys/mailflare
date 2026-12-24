@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ProgressiveAvatarImage } from "@/components/progressive-avatar-image";
 import { CONTACT_AVATAR_CHANGED_EVENT } from "@/lib/contacts/avatar-client";
 import { normalizeEmailAddress } from "@/lib/email/address";
+import { getAvatarColorStyle } from "@/lib/avatar-colors";
 import { cn } from "@/lib/utils";
 import type { ContactAvatarProps } from "./contact-avatar-types";
 import {
@@ -19,16 +21,28 @@ export function ContactAvatar({
 	className,
 }: ContactAvatarProps) {
 	const [managedAvatar, setManagedAvatar] = useState(hasManagedAvatar);
-	const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 	const [imageFailed, setImageFailed] = useState(false);
 	const [avatarVersion, setAvatarVersion] = useState(0);
 
-	useEffect(() => {
+	// A different contact starts over from its props.
+	const [prevContact, setPrevContact] = useState({ address, hasManagedAvatar, mailboxId, managedAvatarUrl });
+	if (address !== prevContact.address || hasManagedAvatar !== prevContact.hasManagedAvatar || mailboxId !== prevContact.mailboxId || managedAvatarUrl !== prevContact.managedAvatarUrl) {
+		setPrevContact({ address, hasManagedAvatar, mailboxId, managedAvatarUrl });
 		setManagedAvatar(hasManagedAvatar);
-		setAvatarUrl(null);
 		setImageFailed(false);
 		setAvatarVersion(0);
-	}, [address, hasManagedAvatar, mailboxId, managedAvatarUrl]);
+	}
+	// A new image source gets a fresh chance to load.
+	const [prevSource, setPrevSource] = useState({ managedAvatar, avatarVersion });
+	if (managedAvatar !== prevSource.managedAvatar || avatarVersion !== prevSource.avatarVersion) {
+		setPrevSource({ managedAvatar, avatarVersion });
+		setImageFailed(false);
+	}
+	const avatarUrl = managedAvatarUrl
+		? managedAvatarUrl
+		: managedAvatar && mailboxId
+			? getManagedContactAvatarUrl(mailboxId, address, avatarVersion)
+			: null;
 
 	useEffect(() => {
 		function onAvatarChanged(event: Event) {
@@ -43,41 +57,25 @@ export function ContactAvatar({
 		return () => window.removeEventListener(CONTACT_AVATAR_CHANGED_EVENT, onAvatarChanged);
 	}, [address]);
 
-	useEffect(() => {
-		setImageFailed(false);
-		if (managedAvatarUrl) {
-			setAvatarUrl(managedAvatarUrl);
-			return;
-		}
-		if (managedAvatar && mailboxId) {
-			setAvatarUrl(getManagedContactAvatarUrl(mailboxId, address, avatarVersion));
-			return;
-		}
-		setAvatarUrl(null);
-	}, [address, avatarVersion, mailboxId, managedAvatar, managedAvatarUrl]);
-
-	if (avatarUrl && !imageFailed) {
-		return (
-			// eslint-disable-next-line @next/next/no-img-element
-			<img
-				src={avatarUrl}
-				alt=""
-				className={cn("h-8 w-8 shrink-0 rounded-full border border-neutral-200 object-cover", className)}
-				onError={() => {
-					if (managedAvatarUrl) setImageFailed(true);
-					else if (managedAvatar) setManagedAvatar(false);
-					else setImageFailed(true);
-				}}
-			/>
-		);
-	}
-
 	return (
 		<span
-			className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-sm font-semibold text-neutral-700", className)}
+			className={cn("relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-sm font-semibold text-neutral-700", className)}
+			style={getAvatarColorStyle(normalizeEmailAddress(address) || name)}
 			aria-hidden
 		>
 			{getContactAvatarInitial(name, address)}
+			{avatarUrl && !imageFailed && (
+				<ProgressiveAvatarImage
+					src={avatarUrl}
+					alt={name}
+					className="absolute inset-0 h-full w-full object-cover"
+					onError={() => {
+						if (managedAvatarUrl) setImageFailed(true);
+						else if (managedAvatar) setManagedAvatar(false);
+						else setImageFailed(true);
+					}}
+				/>
+			)}
 		</span>
 	);
 }

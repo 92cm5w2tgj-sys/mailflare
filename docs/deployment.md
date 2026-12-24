@@ -1,107 +1,105 @@
 # Deployment and configuration
 
-This guide covers Cloudflare deployment, runtime configuration, database backups, and application updates.
+Pick a platform, then use this page to set up file storage, updates and licensing.
 
-## Overview
+## Platforms
 
-Set up Mailflare in three steps:
+- [Cloudflare](deploy-cloudflare.md)
+- [Docker](deploy-docker.md)
+- [Vercel](deploy-vercel.md)
 
-1. **Deploy the app:** use the Deploy to Cloudflare button, set the app name to `mailflare`, and provide the required `CF_TOKEN`.
-2. **Complete setup:** open the deployed app and follow `/setup` to check the installation and create the first admin account.
-3. **Connect your domain:** add a domain managed by the same Cloudflare account. Mailflare configures email routing and, when available and selected, email sending before helping you create the first mailbox.
+## Object storage: R2, Backblaze B2 or AWS S3
 
-The Worker name must remain `mailflare`. Before starting, create the required `CF_TOKEN` with **Zone Read**, **Email Routing Edit**, and **Email Routing Rules Write** permissions for every domain you plan to connect. Add **Email Sending Edit** when Mailflare should send email; it is optional for receive-only domains.
+All files (raw mail, attachments, Drive, avatars, branding icons, JMAP uploads, backups) live in one bucket. The default is the `BUCKET` R2 binding in `wrangler.jsonc`.
 
-## Step 1: Deploy mailflare
+**Backblaze B2.** Set all four, as Worker secrets or in `.dev.vars` locally:
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hieunc229/mailflare)
-
-1. Click **Deploy to Cloudflare** above and sign in to Cloudflare if prompted.
-2. Choose the Cloudflare account that owns the domain you want to use.
-3. Set the app name to exactly `mailflare`. Do not rename it.
-4. Add `CF_TOKEN` when Cloudflare asks for the app's runtime variables or secrets.
-5. Start the deployment and wait for Cloudflare to finish provisioning and deploying the Worker.
-
-### Required configuration
-
-Mailflare requires this runtime value:
-
-- `CF_TOKEN` — a scoped Cloudflare API token with **Zone Read**, **Email Routing Edit**, and **Email Routing Rules Write** access for the domains you will connect. Add **Email Sending Edit** to enable outbound mail. This is separate from the token Cloudflare uses to deploy the app.
-
-Paste only the token secret into `CF_TOKEN`. Do not include the word `Bearer` and do not use the token ID. The token must belong to the same Cloudflare account as the domains you connect.
-
-## Step 2: Complete mailflare setup
-
-1. Open the URL of the deployed `mailflare` Worker.
-2. Go to `/setup` if Mailflare does not take you there automatically.
-3. Let Mailflare check the required Cloudflare configuration and initialize the empty D1 database.
-4. Create the first admin account when prompted.
-
-The setup page initializes only a new, empty database. It never applies later migrations to an existing database.
-
-## Step 3: Connect your primary domain and create an account
-
-1. Enter a domain that already uses Cloudflare DNS on the same account as `CF_TOKEN`.
-2. Continue while Mailflare enables Email Routing and configures the required routing and sending DNS.
-3. Choose the address for your first mailbox and finish setup.
-4. Open the inbox and send a test message to the new address.
-
-To connect more domains later, open **Admin → Domains**, select **New domain**, and enter the hostname. Mailflare configures Email Routing and Email Sending automatically.
-
-Your inbox should be ready to send and receive emails
-
----
-
-## Manual deployment
-
-Install dependencies, configure the Cloudflare bindings in `wrangler.jsonc`, and run:
+| Variable | Example | Purpose |
+| --- | --- | --- |
+| `B2_KEY_ID` | `004abc...` | Application key ID |
+| `B2_APPLICATION_KEY` | `K004...` | Application key secret |
+| `B2_BUCKET` | `mailflare` | Bucket name |
+| `B2_ENDPOINT` | `s3.us-west-004.backblazeb2.com` | S3-compatible endpoint from the bucket page; sets the region |
 
 ```bash
-npm install
-npm run deploy:local
+npx wrangler secret put B2_KEY_ID
+npx wrangler secret put B2_APPLICATION_KEY
+npx wrangler secret put B2_BUCKET
+npx wrangler secret put B2_ENDPOINT
 ```
 
-The local deploy command builds the OpenNext application, applies pending D1 migrations, and uploads the complete Worker with Wrangler. The complete Worker is required because `worker.ts` also handles inbound email, queues, scheduled backups, and the real-time Durable Object.
+**AWS S3.** Set `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. The two keys fall back to `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, so one IAM user can serve SES and storage. The user needs `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/*`.
 
-To migrate an existing remote D1 database before deploying, use:
+Rules:
 
-```bash
-npm run db:migrate:remote
-```
+- **Switching does not copy data.** Copy existing objects first, with the same keys (for example with `rclone`). Otherwise old mail, attachments and Drive files show as missing.
+- If B2 and S3 are both set, B2 wins.
+- A complete set replaces R2 everywhere. A partial set keeps R2 and is reported by `GET /api/v1/storage`. The R2 binding can stay.
+- Keep the bucket private, in the named region. Use a key limited to that bucket with read and write access.
+- Set a lifecycle rule that keeps only the last version and deletes unfinished large files after a few days.
+- Drive uploads buffer one 64 MB part at a time. B2 and S3 require at least 5 MB for every part but the last.
 
-Remote migrations require the target account's `database_id` in your local `wrangler.jsonc`. Do not commit an account-specific database ID to a reusable repository.
+**Another storage service.** A storage plugin brings its own: list it in `mailflare.config.json` and set `MAILFLARE_STORAGE` to its id (or set the variables it names, if it detects them). The plugin replaces R2. With `MAILFLARE_STORAGE` unset, B2 and S3 still win when their variables are set, then a plugin whose variables are set.
 
-## Database backups
+**`MAILFLARE_STORAGE` picks exactly one storage.** When set, it is used ahead of everything else, `B2_*` and `S3_*` included: `backblaze` (or `b2`), `s3`, `r2`, `files` (self-hosted), `vercel-blob` (Vercel) or a plugin's id. If that storage is not in the build, not set up or not available on this runtime, Mailflare stops with an error that names it. It never uses another one. `GET /api/v1/storage` reports the active storage. `GET /api/v1/storage` shows which one is active. See [Releasing a plugin](releasing-a-plugin.md#a-mail-service-a-database-or-file-storage).
 
-Mailflare exports its D1 records as JSON and stores the backup files in the configured R2 bucket. A cron trigger in `wrangler.jsonc` runs daily at 02:00 UTC and applies the schedule selected under **Admin → Backups**. Manual backups run the same record export directly from the admin API.
-
-Deploy the complete Worker with `npm run deploy` whenever the cron trigger is added or changed.
-
-After upgrading an existing installation and confirming the cron trigger is active, the old Workflow can be removed with `npx wrangler workflows delete mailflare-database-backup`. Deleting it also removes its historical Workflow instances; backup files in R2 and rows in Mailflare's backup history are unaffected.
+Test storage with `POST /api/v1/storage` (admin key with the `storage` scope) or the `manage_storage` MCP tool with `action: "test"`. It writes, reads and deletes a small object.
 
 ## Updating Mailflare
 
-The **Update Mailflare** button in the admin dashboard dispatches `.github/workflows/update.yml` in the installation repository. The workflow merges the latest upstream source, applies pending D1 migrations, and pushes the updated source. A connected Cloudflare Git integration can then build and deploy the change.
+1. Select **Update Mailflare** in the admin dashboard.
+2. Wait for the GitHub Action, then for the Cloudflare deployment. The new version is live only after Cloudflare finishes.
+3. Open or refresh **Admin settings**. If migrations are pending, select **Update database**.
 
-Configure these Worker values:
+> **Warning:** An update replaces the whole tracked file tree of your installation branch. Your own code changes and extra committed files are removed. Repository variables, secrets and other GitHub or Cloudflare settings stay.
 
-- `GITHUB_UPDATE_TOKEN` — a fine-grained GitHub token for the installation repository with Actions write permission.
-- `GITHUB_UPDATE_REPO` — the installation repository in `owner/repository` format.
-- `GITHUB_UPDATE_REF` — an optional update branch. The repository's default branch is used when omitted.
+The button runs `.github/workflows/deploy-update.yml` in your repository. It commits the latest published release (or, on the commit channel, the offered commit) and pushes it. Cloudflare's Git integration then deploys it. An older workflow without a `target` input runs once without it, which installs the new workflow.
 
-Configure these GitHub Actions repository secrets:
+### Set up the update button
 
-- `CLOUDFLARE_API_TOKEN` — a Cloudflare token allowed to read and migrate D1.
-- `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID.
-- `MAILFLARE_UPSTREAM_TOKEN` — required only when the upstream repository is private.
+1. Create a fine-grained GitHub token for your installation repository only:
 
-Optional repository variables:
+   | Permission | Access | Used to |
+   | --- | --- | --- |
+   | Actions | Read and write | Start the update workflow |
+   | Contents | Read and write | Commit and push the new source |
+   | Workflows | Read and write | Replace files in `.github/workflows` |
 
-- `MAILFLARE_UPSTREAM_REPOSITORY` — the upstream repository. Defaults to `hieunc229/mailflare`.
-- `MAILFLARE_UPSTREAM_BRANCH` — the upstream branch. Defaults to `main`.
+2. Add these values:
 
-If an older installation contains a failing updater, copy the latest `.github/workflows/update.yml` into that installation once. An updater that cannot read upstream cannot update its own workflow.
+   | Location | Name | Type | Value |
+   | --- | --- | --- | --- |
+   | Cloudflare Worker | `GITHUB_UPDATE_TOKEN` | Secret | The token |
+   | Cloudflare Worker | `GITHUB_UPDATE_REPO` | Variable | Your repository, `owner/repository` |
+   | Cloudflare Worker | `GITHUB_UPDATE_REF` | Variable, optional | Branch to update; default branch if unset |
+   | GitHub → Actions | `MAILFLARE_UPDATE_TOKEN` | Secret | The same token |
+   | GitHub → Actions | `UPDATE_SOURCE_REPOSITORY` | Variable, optional | Upstream; default `coworkinc/mailflare` |
+
+3. Check that `.github/workflows/deploy-update.yml` exists on the branch. If it is missing or older, copy the [current workflow](https://github.com/coworkinc/mailflare/blob/main/.github/workflows/deploy-update.yml) once by hand. A workflow cannot install itself.
+
+4. Installing, updating and removing plugins (Admin → System) uses a second workflow, `.github/workflows/plugin-update.yml`, with the same token and variables. It arrives with a Mailflare update, so an installation made before it exists must **update Mailflare once**; until then the screen says so. The workflow needs the same `MAILFLARE_UPDATE_TOKEN` secret (Contents: read and write on this repository).
+
+### Database migrations
+
+Deploying and migrating are separate steps.
+
+- If your Cloudflare deploy command contains `wrangler d1 migrations apply DB --remote`, remove it and use `npm run deploy`.
+- Each migration runs in one batch. On failure it is rolled back, the filename is shown, and you can retry.
+- **Apply migrations soon after a deploy.** Incoming mail that needs a missing table or column is retried every 5 minutes, up to 12 times (about an hour). Other failures back off for up to about four hours. After the last attempt, the Worker copies the email to `dead/` and keeps the original for any delivered message that still references it. If the copy fails, Cloudflare sends the job to `mailflare-inbound-dlq`. Use the job’s `rawR2Key` to find the original and requeue it after fixing the problem. Cloudflare orphan cleanup keeps the original for at least 29 days, covering both queues’ retention windows. Automatic updates apply migrations from the 5-minute cron.
+- The self-hosted server applies migrations at startup, so it does not have this problem.
+
+### Writing migrations (contributors)
+
+- Add a new SQL file in `drizzle/migrations`. Never edit an applied one. See [migrations](databases.md#migrations) for the other databases.
+- Build and dev commands bundle the files; `npm run db:bundle` does it on demand.
+- New releases must work with the old schema until an admin migrates. Prefer additive changes, keep old columns for a while, and do not make sign-in or admin settings depend on a new column. Plan maintenance for incompatible changes.
 
 ## Branding license
 
-Activate a purchased Pro or Team key from **Admin → Licenses**. Mailflare sends the key to Paymug and stores only a one-way hash and the activation state. Apply all D1 migrations before activating a license.
+Apply all migrations, then activate a Pro or Team key under **Admin → Licenses**. Mailflare sends the key to Paymug and stores only a one-way hash and the activation state.
+
+## Related
+
+- [Troubleshooting](troubleshooting.md)
+- [Providers](providers.md)
+- [Databases](databases.md)

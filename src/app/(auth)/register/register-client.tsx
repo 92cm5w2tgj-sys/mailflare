@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, LoaderCircle, MailPlus, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, LoaderCircle, MailPlus, XCircle } from "@/components/icons";
 import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/language-provider";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TurnstileField } from "@/components/auth/turnstile";
+import { canReceiveByDefault, defaultPlatform, defaultReceivingCopy, sendsThroughCloudflare } from "@/app/(admin)/domains/platform-utils";
 import {
   getSetupStatus,
+  checkExistingMx,
   prepareSetup,
   submitPrimaryDomain,
   submitRegistration,
@@ -19,6 +23,7 @@ import {
 import type { DomainPreflight, DomainSetupResult, SetupRequirementCheck } from "./types";
 
 export function RegisterClient() {
+  const { t } = useLanguage();
   const router = useRouter();
   const [hasAdminAccount, setHasAdminAccount] = useState<boolean | null>(null);
   const [hasPrimaryDomain, setHasPrimaryDomain] = useState<boolean | null>(
@@ -31,17 +36,76 @@ export function RegisterClient() {
   const [domainChecking, setDomainChecking] = useState(false);
   const [enableSending, setEnableSending] = useState(false);
   const [setupEnableSending, setSetupEnableSending] = useState(false);
+  const [skipDns, setSkipDns] = useState(false);
+  const [platform, setPlatform] = useState(defaultPlatform);
+  // False without Cloudflare credentials: there is no zone to check, so DNS is set by hand.
+  const managesDns = platform.managesDns;
+  // Only Cloudflare sending is something to switch on here; a server mailer is already set up.
+  const offersSending = managesDns && sendsThroughCloudflare(platform);
+  const [setupSkipDns, setSetupSkipDns] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [checks, setChecks] = useState<SetupRequirementCheck[]>([]);
   const [databaseMigrated, setDatabaseMigrated] = useState(false);
   const [preparationComplete, setPreparationComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mxChecking, setMxChecking] = useState(true);
+  const [mxRecordsExist, setMxRecordsExist] = useState<boolean | null>(null);
+  const [replaceMxRecords, setReplaceMxRecords] = useState(false);
+  const [mxCheckRevision, setMxCheckRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [turnstileReset, setTurnstileReset] = useState(0);
+  const [usePasskey, setUsePasskey] = useState(false);
 
   useEffect(() => {
     void runPreparation();
   }, []);
+
+  const accountDomain = setupDomain ?? primaryDomain;
+
+  // Reset the MX check state whenever a new check starts (or DNS is skipped).
+  const [mxCheckFor, setMxCheckFor] = useState({ step, accountDomain, mxCheckRevision, setupSkipDns, t });
+  if (
+    mxCheckFor.step !== step ||
+    mxCheckFor.accountDomain !== accountDomain ||
+    mxCheckFor.mxCheckRevision !== mxCheckRevision ||
+    mxCheckFor.setupSkipDns !== setupSkipDns ||
+    mxCheckFor.t !== t
+  ) {
+    setMxCheckFor({ step, accountDomain, mxCheckRevision, setupSkipDns, t });
+    if (step === 3 && accountDomain) {
+      // DNS is skipped or managed by hand, so there is nothing on the zone to check.
+      const noZoneCheck = setupSkipDns || !managesDns;
+      setMxChecking(!noZoneCheck);
+      setMxRecordsExist(noZoneCheck ? false : null);
+      setReplaceMxRecords(false);
+      setError(null);
+    }
+  }
+
+  useEffect(() => {
+    if (step !== 3 || !accountDomain || setupSkipDns || !managesDns) return;
+
+    let active = true;
+    void checkExistingMx(accountDomain)
+      .then(({ ok, data }) => {
+        if (!active) return;
+        setMxChecking(false);
+        if (!ok || data.hasExistingMx === undefined) {
+          setError(typeof data.error === "string" ? data.error : t("setup.mxCheckFailed"));
+          return;
+        }
+        setMxRecordsExist(data.hasExistingMx);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setMxChecking(false);
+        setError(error instanceof Error ? error.message : t("setup.mxCheckFailed"));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [step, accountDomain, mxCheckRevision, setupSkipDns, managesDns, t]);
 
   async function runPreparation() {
     setLoading(true);
@@ -53,7 +117,7 @@ export function RegisterClient() {
       setChecks(preparation.data.checks ?? []);
       setDatabaseMigrated(!!preparation.data.migrated);
       if (!preparation.ok) {
-        setError(preparation.data.error ?? "Complete the missing configuration before continuing.");
+        setError(preparation.data.error ?? t("setup.completeConfig"));
         return;
       }
 
@@ -62,9 +126,10 @@ export function RegisterClient() {
       setHasPrimaryDomain(data.hasPrimaryDomain);
       setPrimaryDomain(data.primaryDomain?.hostname ?? null);
       setPrimaryDomainSendingRequested(data.primaryDomain?.sendingRequested ?? null);
+      if (data.platform) setPlatform(data.platform);
       setPreparationComplete(true);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Installation preparation failed");
+      setError(error instanceof Error ? error.message : t("setup.prepFailed"));
     } finally {
       setLoading(false);
     }
@@ -75,41 +140,66 @@ export function RegisterClient() {
     setLoading(true);
     setError(null);
 
-    const hostname = String(new FormData(e.currentTarget).get("domain") ?? "").toLowerCase().trim();
-    const usedCachedCheck = domainCheck?.hostname === hostname;
-    const result: { ok: boolean; data: DomainSetupResult } = usedCachedCheck
-      ? { ok: true, data: { domain: domainCheck } }
-      : await submitPrimaryDomain(hostname);
-    const { ok, data } = result;
-    setLoading(false);
-    if (!ok || !data.domain) {
-      setError(
-        typeof data.error === "string" ? data.error : "Domain setup failed",
-      );
-      return;
+    try {
+      const hostname = String(new FormData(e.currentTarget).get("domain") ?? "").toLowerCase().trim();
+      if (skipDns) {
+        const { ok, data } = await submitPrimaryDomain(hostname, true);
+        if (!ok || !data.domain) {
+          setError(typeof data.error === "string" ? data.error : t("setup.domainFailed"));
+          return;
+        }
+        setSetupDomain(data.domain.hostname);
+        setSetupEnableSending(true);
+        setSetupSkipDns(true);
+        setStep(3);
+        return;
+      }
+      setSetupSkipDns(false);
+      const usedCachedCheck = domainCheck?.hostname === hostname;
+      const result: { ok: boolean; data: DomainSetupResult } = usedCachedCheck
+        ? { ok: true, data: { domain: domainCheck } }
+        : await submitPrimaryDomain(hostname);
+      const { ok, data } = result;
+      if (!ok || !data.domain) {
+        setError(
+          typeof data.error === "string" ? data.error : t("setup.domainFailed"),
+        );
+        return;
+      }
+      setSetupDomain(data.domain.hostname);
+      setSetupEnableSending(offersSending ? usedCachedCheck && enableSending : true);
+      setStep(3);
+    } catch {
+      setError(t("auth.serverUnreachable"));
+    } finally {
+      setLoading(false);
     }
-    setSetupDomain(data.domain.hostname);
-    setSetupEnableSending(usedCachedCheck ? enableSending : true);
-    setStep(3);
   }
 
   async function onDomainBlur(e: React.FocusEvent<HTMLInputElement>) {
     const hostname = e.currentTarget.value.toLowerCase().trim();
-    if (hostname.length < 3 || domainCheck?.hostname === hostname) return;
+    if (!managesDns || skipDns || hostname.length < 3 || domainCheck?.hostname === hostname) return;
 
     setDomainChecking(true);
     setError(null);
-    const { ok, data } = await submitPrimaryDomain(hostname);
-    setDomainChecking(false);
-    if (!ok || !data.domain) {
+    try {
+      const { ok, data } = await submitPrimaryDomain(hostname);
+      if (!ok || !data.domain) {
+        setDomainCheck(null);
+        setEnableSending(false);
+        setError(typeof data.error === "string" ? data.error : t("setup.domainCheckFailed"));
+        return;
+      }
+
+      setDomainCheck(data.domain);
+      setEnableSending(false);
+    } catch {
       setDomainCheck(null);
       setEnableSending(false);
-      setError(typeof data.error === "string" ? data.error : "Domain check failed");
-      return;
+      setError(t("auth.serverUnreachable"));
+    } finally {
+      setDomainChecking(false);
     }
-
-    setDomainCheck(data.domain);
-    setEnableSending(true);
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -117,60 +207,75 @@ export function RegisterClient() {
     setLoading(true);
     setError(null);
 
-    const form = new FormData(e.currentTarget);
-    const domain = setupDomain ?? primaryDomain;
-    if (!domain) {
-      setLoading(false);
-      setError("Domain setup is not complete");
-      return;
-    }
+    try {
+      const form = new FormData(e.currentTarget);
+      const domain = setupDomain ?? primaryDomain;
+      if (!domain) {
+        setError(t("setup.domainIncomplete"));
+        return;
+      }
 
-    const { ok, data } = await submitRegistration(form, {
-      firstRun: true,
-      domain,
-      enableSending: setupDomain
-        ? setupEnableSending
-        : primaryDomainSendingRequested ?? undefined,
-    });
-    setLoading(false);
-    if (!ok) {
-      setError(
-        typeof data.error === "string" ? data.error : "Registration failed",
-      );
+      const { ok, data } = await submitRegistration(form, {
+        firstRun: true,
+        domain,
+        enableSending: setupDomain
+          ? setupEnableSending
+          : primaryDomainSendingRequested ?? undefined,
+        replaceMxRecords,
+        skipDns: setupDomain ? setupSkipDns : undefined,
+      });
+      if (!ok) {
+        if (data.code === "MX_RECORDS_CONFLICT") {
+          setMxRecordsExist(true);
+          setReplaceMxRecords(false);
+          setError(null);
+          setTurnstileReset((value) => value + 1);
+          return;
+        }
+        setError(
+          data.code === "passkey_unavailable"
+            ? t("authError.passkeyUnavailable")
+            : typeof data.error === "string" ? data.error : t("setup.registrationFailed"),
+        );
+        setTurnstileReset((value) => value + 1);
+        return;
+      }
+      window.location.assign(data.redirect ?? "/login");
+    } catch {
+      setError(t("auth.serverUnreachable"));
       setTurnstileReset((value) => value + 1);
-      return;
+    } finally {
+      setLoading(false);
     }
-    router.push(data.redirect ?? "/inbox");
   }
 
-  const accountDomain = setupDomain ?? primaryDomain;
   const showDomainStep = hasPrimaryDomain === false && step === 2;
 
   if (hasAdminAccount === true) {
     return (
       <AuthShell
         icon={MailPlus}
-        title="Account registration is closed"
+        title={t("setup.closedTitle")}
         footer={
           <Link
             href="/login"
             className="inline-flex items-center gap-2 hover:underline"
           >
-            Sign in instead
+            {t("setup.signInInstead")}
             <ArrowRight className="h-4 w-4" />
           </Link>
         }
       >
         <div className="space-y-5">
           <p className="text-sm leading-6 text-neutral-600">
-            This installation already has an account for {primaryDomain ?? "this workspace"}.
+            {t("setup.alreadyHasAccount", { domain: primaryDomain ?? t("setup.thisWorkspace") })}
           </p>
           <Button
             type="button"
             className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
             onClick={() => router.push("/login")}
           >
-            Go to login
+            {t("setup.goToLogin")}
           </Button>
         </div>
       </AuthShell>
@@ -180,7 +285,7 @@ export function RegisterClient() {
   return (
     <AuthShell
       icon={MailPlus}
-      title={step === 1 ? "Prepare installation" : showDomainStep ? "Add your domain" : "Create your mailbox"}
+      title={step === 1 ? t("setup.prepareTitle") : showDomainStep ? t("setup.addDomainTitle") : t("setup.createMailboxTitle")}
       // description={
       // 	showDomainStep
       // 		? "Connect the primary Cloudflare zone first so routing records can be created before the first mailbox."
@@ -188,22 +293,22 @@ export function RegisterClient() {
       // }
       steps={
         [
-          { label: "System", active: step === 1 },
-          { label: "Domain", active: step === 2 },
-          { label: "Account", active: step === 3 },
+          { label: t("setup.stepSystem"), active: step === 1 },
+          { label: t("setup.stepDomain"), active: step === 2 },
+          { label: t("setup.stepAccount"), active: step === 3 },
         ]
       }
     >
       {step === 1 ? (
         <div className="space-y-5">
           <p className="text-sm leading-6 text-neutral-600">
-            Mailflare checks its required Cloudflare configuration and initializes a clean D1 database before setup continues.
+            {t("setup.prepareIntro")}
           </p>
           <div className="space-y-2">
             {loading && checks.length === 0 && (
               <div className="flex items-center gap-3 rounded-2xl bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
                 <LoaderCircle className="h-4 w-4 animate-spin" />
-                Checking installation
+                {t("setup.checking")}
               </div>
             )}
             {checks.map((check) => (
@@ -222,12 +327,12 @@ export function RegisterClient() {
             {preparationComplete && (
               <div className="flex items-center gap-3 rounded-2xl bg-green-50 px-4 py-3 text-sm text-green-700">
                 <CheckCircle2 className="h-4 w-4" />
-                {databaseMigrated ? "Clean database migrated successfully" : "Database schema is ready"}
+                {databaseMigrated ? t("setup.migrated") : t("setup.schemaReady")}
               </div>
             )}
           </div>
           {error && (
-            <p className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
               {error}
             </p>
           )}
@@ -237,7 +342,7 @@ export function RegisterClient() {
               className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
               onClick={() => setStep(hasPrimaryDomain ? 3 : 2)}
             >
-              Continue
+              {t("common.continue")}
             </Button>
           ) : (
             <Button
@@ -247,19 +352,19 @@ export function RegisterClient() {
               disabled={loading}
               onClick={() => void runPreparation()}
             >
-              {loading ? "Checking..." : "Check again"}
+              {loading ? t("setup.checkingShort") : t("setup.checkAgain")}
             </Button>
           )}
         </div>
       ) : showDomainStep ? (
         <form method="post" onSubmit={onDomainSubmit} className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="domain">Primary domain</Label>
+            <Label htmlFor="domain">{t("setup.primaryDomain")}</Label>
             <Input
               id="domain"
               name="domain"
               placeholder="example.com"
-              autoComplete="url"
+              autoComplete="off"
               required
               onBlur={(event) => void onDomainBlur(event)}
               onChange={(event) => {
@@ -270,37 +375,60 @@ export function RegisterClient() {
               }}
             />
             <p className="text-xs leading-5 text-neutral-500">
-              The domain must already be a Cloudflare zone on this account.
+              {managesDns ? t("setup.zoneHint") : t("domains.manualDnsNote")}
             </p>
+            {platform.runtime !== "cloudflare" && (
+              <p className="text-xs leading-5 text-neutral-500">
+                {canReceiveByDefault(platform) ? t(defaultReceivingCopy(platform).descriptionKey) : t("domains.receiveHintNone")}
+              </p>
+            )}
           </div>
           <div className="flex items-center justify-between gap-4 rounded-2xl bg-neutral-50 px-4 py-3">
             <div>
-              <Label htmlFor="setup-enable-sending">Enable sending</Label>
+              <Label htmlFor="setup-skip-dns">{t("setup.skipDns")}</Label>
+              <p className="mt-1 text-xs leading-5 text-neutral-500">
+                {skipDns ? t("setup.skipDnsOn") : t("setup.skipDnsHint")}
+              </p>
+            </div>
+            <Switch
+              id="setup-skip-dns"
+              checked={skipDns}
+              onCheckedChange={(checked) => {
+                setSkipDns(checked);
+                setError(null);
+              }}
+            />
+          </div>
+          {offersSending && !skipDns && (
+          <div className="flex items-center justify-between gap-4 rounded-2xl bg-neutral-50 px-4 py-3">
+            <div>
+              <Label htmlFor="setup-enable-sending">{t("setup.enableSending")}</Label>
               <p className="mt-1 text-xs leading-5 text-neutral-500">
                 {domainChecking
-                  ? "Checking Cloudflare access..."
+                  ? t("setup.checkingCloudflare")
                   : domainCheck
                     ? enableSending
-                      ? "Required to send email."
-                      : "Receive-only mode."
-                    : "Enter the domain and leave the field to verify it."}
+                      ? t("setup.requiredToSend")
+                      : t("setup.receiveOnly")
+                    : t("setup.enterDomain")}
               </p>
             </div>
             <Switch
               id="setup-enable-sending"
               checked={enableSending}
               onCheckedChange={setEnableSending}
-              disabled={domainChecking || !domainCheck}
+              disabled={domainChecking || !domainCheck || skipDns}
             />
           </div>
-          {domainCheck && (
+          )}
+          {managesDns && domainCheck && !skipDns && (
             <div className="flex items-center gap-3 rounded-2xl bg-green-50 px-4 py-3 text-sm text-green-700">
               <CheckCircle2 className="h-4 w-4" />
-              Domain found in Cloudflare as {domainCheck.zone.name}
+              {t("setup.domainFound", { zone: domainCheck.zone.name })}
             </div>
           )}
           {error && (
-            <p className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
               {error}
             </p>
           )}
@@ -309,45 +437,94 @@ export function RegisterClient() {
             className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
             disabled={loading || domainChecking}
           >
-            {loading ? "Adding domain..." : "Continue"}
+            {loading ? t("setup.addingDomain") : t("common.continue")}
           </Button>
         </form>
       ) : (
         <form method="post" onSubmit={onSubmit} className="space-y-5">
+					{mxChecking && (
+						<div className="flex items-center gap-3 rounded-2xl bg-neutral-50 px-4 py-3 text-sm text-neutral-600">
+							<LoaderCircle className="h-4 w-4 animate-spin" />
+							{t("setup.checkingMx")}
+						</div>
+					)}
+					{mxRecordsExist === false && !setupSkipDns && managesDns && (
+						<div className="flex items-center gap-3 rounded-2xl bg-green-50 px-4 py-3 text-sm text-green-700">
+							<CheckCircle2 className="h-4 w-4" />
+							{t("setup.noMx")}
+						</div>
+					)}
+					{mxRecordsExist === true && (
+						<label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-900">
+							<Checkbox
+								checked={replaceMxRecords}
+								onChange={(event) => setReplaceMxRecords(event.target.checked)}
+								className="mt-1"
+							/>
+							<span>
+								<span className="flex items-center gap-2 text-sm font-medium">
+									<AlertTriangle className="h-4 w-4" />
+									{t("setup.replaceMx")}
+								</span>
+								<span className="mt-1 block text-xs leading-5">
+									{t("setup.replaceMxHint")}
+								</span>
+							</span>
+						</label>
+					)}
           <div className="space-y-2">
-            <Label htmlFor="username">Username</Label>
+            <Label htmlFor="name">{t("setup.name")}</Label>
+            <Input id="name" name="name" placeholder={t("setup.namePlaceholder")} autoComplete="name" maxLength={100} required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="username">{t("setup.username")}</Label>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 relative">
               <Input
                 id="username"
                 name="username"
-                placeholder="you"
+                placeholder={t("setup.usernamePlaceholder")}
                 autoComplete="username"
                 required
 								className="pr-34"
               />
               <span className="max-w-36 truncate text-sm font-medium text-neutral-500 absolute top-2.5 right-5">
-                @{accountDomain ?? "domain"}
+                @{accountDomain ?? t("setup.domainFallback")}
               </span>
             </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              name="password"
-              type="password"
-              minLength={8}
-              autoComplete="new-password"
-              required
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-neutral-50 px-4 py-3">
+            <Checkbox
+              name="usePasskey"
+              checked={usePasskey}
+              onChange={(event) => setUsePasskey(event.target.checked)}
+              className="mt-1"
             />
-          </div>
+            <span>
+              <span className="block text-sm font-medium text-neutral-800">{t("auth.usePasskeyInstead")}</span>
+              <span className="mt-1 block text-xs leading-5 text-neutral-500">{t("auth.usePasskeyInsteadHint")}</span>
+            </span>
+          </label>
+          {!usePasskey && (
+            <div className="space-y-2">
+              <Label htmlFor="password">{t("auth.password")}</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
-            <Label htmlFor="resetEmail">Recovery email</Label>
+            <Label htmlFor="resetEmail">{t("setup.recoveryEmail")}</Label>
             <Input
               id="resetEmail"
               name="resetEmail"
               type="email"
+              autoComplete="email"
               placeholder="you@gmail.com"
               required
             />
@@ -355,18 +532,28 @@ export function RegisterClient() {
           </div>
 
           {error && (
-            <p className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
               {error}
             </p>
           )}
+					{!mxChecking && mxRecordsExist === null && (
+						<Button
+							type="button"
+							variant="outline"
+							className="h-11 w-full rounded-full px-6 active:scale-[0.98]"
+							onClick={() => setMxCheckRevision((value) => value + 1)}
+						>
+							{t("setup.checkMxAgain")}
+						</Button>
+					)}
           <TurnstileField resetSignal={turnstileReset} />
-          <Button
-            type="submit"
-            className="h-11 w-full rounded-full px-6 active:scale-[0.98] mt-8"
-            disabled={loading || hasAdminAccount === null || hasPrimaryDomain === null}
-          >
-            {loading ? "Creating..." : "Create account"}
-          </Button>
+					<Button
+						type="submit"
+						className="h-11 w-full rounded-full px-6 active:scale-[0.98] mt-8"
+						disabled={loading || mxChecking || mxRecordsExist === null || (mxRecordsExist && !replaceMxRecords) || hasAdminAccount === null || hasPrimaryDomain === null}
+					>
+						{loading ? t("setup.creating") : t("setup.createAccount")}
+					</Button>
         </form>
       )}
     </AuthShell>

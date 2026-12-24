@@ -1,5 +1,6 @@
-import { Check, ExternalLink } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { getServerTranslator } from "@/lib/i18n/server";
+import Link from "next/link";
+import { ArrowRight, Check } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,19 +11,16 @@ import {
 } from "@/components/ui/card";
 import { LicenseActivation } from "./license-activation";
 import { LICENSE_PLANS } from "./utils";
+import { PageHeader } from "@/design-system";
 
-export default function LicensesPage() {
+export default async function LicensesPage() {
+  const t = await getServerTranslator();
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-medium text-neutral-900">Licenses</h1>
-        <p className="mt-2 text-sm text-neutral-500">
-          Choose a perpetual license. Each purchase includes updates released
-          during the first year.
-        </p>
-      </div>
-      <LicenseActivation />
-      <div className="grid gap-4 md:grid-cols-2">
+      <PageHeader title={t("licenses.title")} description={t("licenses.description")} />
+      <LicenseActivation>
+      <>
+      <div className="grid gap-4 md:grid-cols-3">
         {LICENSE_PLANS.map((plan) => {
           const Icon = plan.icon;
           return (
@@ -48,34 +46,33 @@ export default function LicensesPage() {
                     )}
                   </p>
                 </div>
-                <CardDescription>{plan.description}</CardDescription>
+                <CardDescription>{t(plan.descriptionKey)}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 pt-6 flex flex-col flex-1 min-h-0">
-                {plan.features.map((feature) => (
+                {plan.featureKeys.map((feature) => (
                   <p
                     key={feature}
                     className="flex gap-2 text-sm text-neutral-600"
                   >
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
-                    {feature}
+                    {t(feature)}
                   </p>
                 ))}
                 <span className="flex-1" />
                 <Button asChild className="mt-4 w-full">
-                  <a
-                    href={plan.checkoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Get {plan.name}
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
+                  <Link href={`/licenses/${plan.id}`}>
+                    {t("licenses.get", { plan: plan.name })}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
                 </Button>
               </CardContent>
             </Card>
           );
         })}
       </div>
+      <p className="mt-3 text-neutral-700">{t("licenses.feeNote")}</p>
+      </>
+      </LicenseActivation>
     </div>
   );
 }

@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { assertAdmin } from "@/lib/auth/admin";
+import { assertPrimaryAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
 import type { LicenseKeyRequest } from "./types";
 
 const licenseKeySchema = z.object({
 	licenseKey: z.string().trim().min(1).max(500),
-	plan: z.enum(["pro", "team"]).optional(),
+	plan: z.enum(["pro", "team", "business"]).optional(),
 });
 
 export async function requireLicenseAdmin(env: CloudflareEnv, request: Request): Promise<NextResponse | null> {
 	try {
-		assertAdmin(await requireUser(env, request));
+		assertPrimaryAdmin(await requireUser(env, request));
 		return null;
 	} catch {
 		return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -19,7 +19,7 @@ export async function requireLicenseAdmin(env: CloudflareEnv, request: Request):
 }
 
 export async function parseLicenseKeyRequest(request: Request): Promise<LicenseKeyRequest> {
-	return licenseKeySchema.parse(await request.json());
+	return licenseKeySchema.parse(await request.json().catch(() => null));
 }
 
 export function getLicenseInstanceUrl(request: Request): string {
