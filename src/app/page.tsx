@@ -51,19 +51,19 @@ export default async function HomePage() {
 	return (
 		<HomeAuthProvider initialUser={initialUser}>
 			<div className="home-landing safe-area min-h-dvh bg-canvas text-fg">
-				<header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+				<header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
 					<Link
 						href="/"
-						className="flex items-center gap-3"
+						className="flex min-w-0 items-center gap-3"
 						aria-label={t("home.homeLabel", { app: branding.appName })}
 					>
-						<img src={branding.hasCustomIcon ? "/api/branding/icon" : "/icon-96.png"} height={32} width={32} alt="" />
-						<span className="hidden text-sm font-medium tracking-tight text-fg sm:inline">
+						<img src={branding.hasCustomIcon ? "/api/branding/icon" : "/icon-96.png"} height={32} width={32} alt="" className="shrink-0" />
+						<span className="truncate text-sm font-medium tracking-tight text-fg max-w-28 sm:max-w-none">
 							{branding.appName}
 						</span>
 					</Link>
 
-					<div className="flex items-center gap-2">
+					<div className="flex shrink-0 items-center gap-2">
 						<div className="home-language">
 							<LanguageSelector variant="text" />
 						</div>

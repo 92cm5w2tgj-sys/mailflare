@@ -19,7 +19,7 @@ export function HomeHeaderActions() {
 					key={action.href}
 					variant={action.variant}
 					asChild
-					className={action.variant === "outline" ? "home-btn-secondary rounded-full" : "home-btn-primary rounded-full"}
+					className={action.variant === "outline" ? "home-btn-secondary hidden rounded-full sm:inline-flex" : "home-btn-primary hidden rounded-full sm:inline-flex"}
 				>
 					<Link href={action.href}>{t(action.labelKey)}</Link>
 				</Button>

@@ -29,7 +29,7 @@ export function HomeMailPreview({
 							<div
 								key={item.labelKey}
 								className={`flex h-9 items-center justify-between rounded-xl px-3 text-sm ${
-									item.active ? "bg-surface-muted font-medium text-fg" : "text-fg-muted"
+									item.active ? "bg-canvas font-medium text-fg" : "text-fg-muted"
 								}`}
 							>
 								<span className="flex items-center gap-3">
