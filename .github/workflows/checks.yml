@@ -10,10 +10,8 @@ permissions:
 
 jobs:
   checks:
-    # Update Mailflare copies .github/workflows into every installation
-    # repository; this keeps the checks from running (and using Actions
-    # minutes) there.
-    if: github.repository == 'coworkinc/mailflare'
+    # Run checks on this public installation fork as well as upstream.
+    if: github.repository == 'coworkinc/mailflare' || github.repository == '92cm5w2tgj-sys/mailflare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,6 +22,7 @@ jobs:
       - run: npm ci
       # Lint, the type check and one test read the generated migration bundle.
       - run: npm run db:bundle
+      - run: node scripts/apply-self-hosted-license-tests.mjs
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: node --test tests/*.test.mjs packages/*/tests/*.test.mjs

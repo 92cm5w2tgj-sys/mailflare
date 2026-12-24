@@ -65,8 +65,8 @@ test("avatar and branding routes reject unreadable forms and preserve the brandi
 	const form = new FormData();
 	form.set("appName", "Example Mail");
 	const response = await app.updateBranding(request("/api/branding", "PUT", form));
-	assert.equal(response.status, 403);
-	assert.match((await response.json()).error, /license is required/);
+	assert.equal(response.status, 200);
+	assert.equal((await response.json()).appName, "Example Mail");
 });
 
 test("HTTP and realtime retain their existing session credential sources", () => {

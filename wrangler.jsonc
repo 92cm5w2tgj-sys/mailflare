@@ -72,7 +72,7 @@
 	],
 	"observability": {
 		"enabled": true,
-		"traces": { "enabled": false },
+		"traces": { "enabled": true },
 	},
 	"upload_source_maps": true,
 	"send_email": [
@@ -86,6 +86,7 @@
 		{
 			"binding": "DB",
 			"database_name": "mailflare",
+			"database_id": "3e979c8c-2b5c-4d2a-b854-eb3638c59a73",
 			"migrations_dir": "drizzle/migrations",
 		},
 	],

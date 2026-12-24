@@ -234,6 +234,11 @@ A schema change needs a migration for each database type. See [migrations](docs/
 - [API and integrations](docs/api.md)
 - [Interface languages](docs/localization.md)
 
+## This installation
+
+This repository is the public AGPL-3.0 self-hosted deployment for `mail.panji.shop`. It tracks upstream [coworkinc/mailflare](https://github.com/coworkinc/mailflare) and unlocks Pro, Team, and Business capabilities, including unlimited account seats, without a Paymug license key or a call to an external license server.
+
 ## License
 
-See [LICENSE](LICENSE).
+See [LICENSE](LICENSE). Upstream copyright notices remain in the source tree.
+
