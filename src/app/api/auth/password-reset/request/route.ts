@@ -6,6 +6,10 @@ import { verifyTurnstileToken } from "@/lib/auth/turnstile";
 import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
 import { requestPasswordReset } from "@/lib/auth/password-reset";
+import { trustedResetOrigin } from "@/lib/auth/password-reset-utils";
+import { getServerTranslator } from "@/lib/i18n/server";
+import { isPasswordLoginEnabled } from "@/lib/auth/password-policy";
+import { authError } from "@/lib/http/auth-error";
 
 /**
  * Always answers 200 once the input is well-formed, whether or not the
@@ -13,6 +17,7 @@ import { requestPasswordReset } from "@/lib/auth/password-reset";
  */
 export async function POST(request: Request) {
 	const env = getEnv();
+	if (!isPasswordLoginEnabled(env)) return authError("password_login_disabled", 403);
 	let body: unknown;
 	try {
 		body = await readJsonBody(request, 16 * 1024);
@@ -31,9 +36,14 @@ export async function POST(request: Request) {
 		return NextResponse.json({ error: "Verification failed. Please try again." }, { status: 400 });
 	}
 
-	const origin = env.APP_URL?.trim() || new URL(request.url).origin;
+	// The link carries a live token, so its origin is never taken from the Host header (see trustedResetOrigin).
+	const origin = trustedResetOrigin(env, request.url);
+	if (!origin) {
+		console.warn("Password reset skipped: set APP_URL to this install's public URL so reset links cannot be built from the Host header");
+		return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+	}
 	try {
-		await requestPasswordReset(env, parsed.data.email, origin);
+		await requestPasswordReset(env, parsed.data.email, origin, await getServerTranslator());
 	} catch (error) {
 		// Delivery problems are logged, never surfaced: the answer stays uniform.
 		console.error("Password reset request failed", error);

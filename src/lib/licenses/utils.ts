@@ -35,6 +35,7 @@ export function parsePaymugLicenseResponse(value: unknown): PaymugLicenseRespons
 		features: Array.isArray(response.features)
 			? response.features.filter((feature): feature is string => typeof feature === "string")
 			: undefined,
+		seatLimit: response.seatLimit === null ? null : typeof response.seatLimit === "number" && Number.isInteger(response.seatLimit) && response.seatLimit >= 0 ? response.seatLimit : undefined,
 	};
 }
 
@@ -42,9 +43,10 @@ export function normalizeLicensePlan(productId: string | undefined, plan: string
 	if (productId) {
 		if (productId === LICENSE_PRODUCT_IDS.pro) return "pro";
 		if (productId === LICENSE_PRODUCT_IDS.team) return "team";
+		if (productId === LICENSE_PRODUCT_IDS.business) return "business";
 		return null;
 	}
 
 	const normalized = plan?.trim().toLowerCase();
-	return normalized === "pro" || normalized === "team" ? normalized : null;
+	return normalized === "pro" || normalized === "team" || normalized === "business" ? normalized : null;
 }

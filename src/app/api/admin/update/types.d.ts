@@ -3,9 +3,8 @@ export interface GitHubRepositoryResponse {
 	message?: string;
 }
 
-export interface GitHubContentResponse {
-	content?: string;
-	encoding?: string;
+export interface GitHubReleaseResponse {
+	tag_name?: string;
 	message?: string;
 }
 
@@ -15,8 +14,9 @@ export interface GitHubWorkflowDispatchResponse {
 	message?: string;
 }
 
-export interface PackageMetadata {
-	version?: string;
+export interface UpdateConfigurationItem {
+	configured: boolean;
+	name: "GITHUB_UPDATE_REPO" | "GITHUB_UPDATE_TOKEN";
 }
 
 export interface UpdateDispatchConfig {
@@ -25,9 +25,24 @@ export interface UpdateDispatchConfig {
 	token: string;
 }
 
+export type UpdateChannel = "release" | "commit";
+
+export interface GitHubCompareResponse {
+	behind_by?: number;
+	base_commit?: { sha?: string };
+	message?: string;
+}
+
 export interface UpdateStatus {
-	available: boolean;
+	channel?: UpdateChannel;
+	commitsBehind?: number;
+	targetCommit?: string;
+	targetTag?: string;
+	autoUpdate?: boolean;
+	available?: boolean;
+	configuration: UpdateConfigurationItem[];
+	configured: boolean;
 	currentVersion: string;
-	repository: string;
-	targetVersion: string;
+	repository?: string;
+	targetVersion?: string;
 }

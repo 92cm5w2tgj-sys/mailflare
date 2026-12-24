@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/deploy/cloudflare-email-relay/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -11,10 +12,13 @@
 !.yarn/versions
 
 # testing
+test-results/
+playwright-report/
 /coverage
 
 # next.js
 /.next/
+/.next-node/
 /out/
 
 # production
@@ -44,8 +48,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# OpenNext
-/.open-next
+# vinext
+/.vinext
+/src/lib/migrations/bundle.json
+/src/lib/agent/docs-bundle.json
 
 # wrangler files
 .wrangler
@@ -56,3 +62,37 @@ next-env.d.ts
 yarn.lock
 wrangler.prod.jsonc
 mailflare-landing
+
+.agents
+skills-lock.json
+/dist/
+/tests/.tmp-*
+
+# Written for the length of `npm run build:vercel` by scripts/build-vercel.mjs
+/src/pages/
+
+# Written by scripts/resolve-plugins.mjs before every build
+/src/plugins/generated.ts
+src/plugins/generated-db.ts
+src/plugins/generated-mail.ts
+src/plugins/generated-platform.ts
+src/plugins/generated-video.ts
+/src/plugins/generated-ui.tsx
+/src/plugins/catalog.json
+/src/plugins/generated-app-routes.ts
+/src/plugins/generated-app-pages.tsx
+/src/plugins/generated-apps.ts
+/src/plugins/generated-migrations.json
+/public/app-icons/
+# Plugins, downloaded from their own repositories by scripts/fetch-plugins.mjs
+/packages/
+
+# The installation's own config: committed once as a starting point, then ignored so an update never replaces edits to it
+/mailflare.config.json
+
+# Local working notes
+/archived/
+
+# npm only: a second lock file goes stale and Cloudflare would pick it
+/pnpm-lock.yaml
+/pnpm-workspace.yaml
